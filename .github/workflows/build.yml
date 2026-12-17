@@ -2,6 +2,8 @@ name: Compila APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -16,7 +18,17 @@ jobs:
           gradle-version: '8.9'
       - name: Compila
         run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Rinomina
+        run: cp app/build/outputs/apk/debug/app-debug.apk Advisor_MNQ.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Advisormnq-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: Advisor_MNQ.apk
+      - name: Pubblica come release (link diretto all'APK)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.${{ github.run_number }}
+          name: Advisor MNQ v1.${{ github.run_number }}
+          body: "Scarica Advisor_MNQ.apk e installalo sul telefono."
+          files: Advisor_MNQ.apk
+          make_latest: true
