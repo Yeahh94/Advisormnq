@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
         sv.addView(col);
 
         TextView titolo = testo(26, Color.WHITE, true);
-        titolo.setText("Advisor MNQ");
+        titolo.setText("Adaptive Advisor");
         col.addView(titolo);
         TextView sotto = testo(13, 0xFF8FA3BF, false);
         sotto.setText("Adaptive ibrido + difensivo + IBS - 17:20 QQQ3, 21:50 MNQ");
@@ -594,7 +594,7 @@ public class MainActivity extends Activity {
                     .setNeutralButton("Condividi CSV", (d, w) -> {
                         Intent in = new Intent(Intent.ACTION_SEND);
                         in.setType("text/plain");
-                        in.putExtra(Intent.EXTRA_SUBJECT, "Registro Advisor MNQ");
+                        in.putExtra(Intent.EXTRA_SUBJECT, "Registro Adaptive Advisor");
                         in.putExtra(Intent.EXTRA_TEXT, tutto);
                         startActivity(Intent.createChooser(in, "Condividi registro"));
                     })

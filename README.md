@@ -1,4 +1,4 @@
-# Advisor MNQ
+# Adaptive Advisor
 
 App Android personale per la strategia **Adaptive Trend ibrida**: alle 17:20 QQQ3 (trend) o difensivo (50% oro ETC + 50% Treasury 7-10a) quando si e' in liquidita'; alle 21:50 dip-buy su MNQ e, in liquidita' senza dip-buy, IBS su MNQ per una seduta.
 
@@ -11,4 +11,4 @@ App Android personale per la strategia **Adaptive Trend ibrida**: alle 17:20 QQQ
 
 Il calcolo e' verificato identico a `qqq3_adaptive_ibrido.py` / `dip_mnq_telefono.py` (NDX 1985-2026).
 
-L'APK si compila da solo a ogni modifica (scheda **Actions** -> ultima esecuzione -> *Advisormnq-apk*).
+L'APK si compila da solo a ogni modifica (scheda **Actions** -> ultima esecuzione -> *Adaptive-Advisor-apk*).
