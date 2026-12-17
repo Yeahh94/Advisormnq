@@ -22,6 +22,8 @@ public final class Dati {
     public static final class Serie {
         public final List<LocalDate> date = new ArrayList<>();
         public final List<Double> chiusure = new ArrayList<>();
+        public final List<Double> massimi = new ArrayList<>();
+        public final List<Double> minimi = new ArrayList<>();
         public double prezzoAdesso = Double.NaN;
     }
 
@@ -53,17 +55,22 @@ public final class Dati {
         }
         JSONObject r = new JSONObject(sb.toString()).getJSONObject("chart").getJSONArray("result").getJSONObject(0);
         JSONArray t = r.getJSONArray("timestamp");
-        JSONArray cl = r.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0).getJSONArray("close");
+        JSONObject qt = r.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0);
+        JSONArray cl = qt.getJSONArray("close");
+        JSONArray hi = qt.optJSONArray("high"), lo = qt.optJSONArray("low");
         Serie s = new Serie();
         for (int i = 0; i < t.length(); i++) {
             if (cl.isNull(i)) continue;
             LocalDate d = Instant.ofEpochSecond(t.getLong(i)).atZone(NY).toLocalDate();
             double v = cl.getDouble(i);
+            double h = hi == null || hi.isNull(i) ? Double.NaN : hi.getDouble(i);
+            double l = lo == null || lo.isNull(i) ? Double.NaN : lo.getDouble(i);
             if (!s.date.isEmpty() && s.date.get(s.date.size() - 1).equals(d)) {
-                s.chiusure.set(s.chiusure.size() - 1, v);
+                int k = s.chiusure.size() - 1;
+                s.chiusure.set(k, v); s.massimi.set(k, h); s.minimi.set(k, l);
             } else {
                 s.date.add(d);
-                s.chiusure.add(v);
+                s.chiusure.add(v); s.massimi.add(h); s.minimi.add(l);
             }
         }
         JSONObject meta = r.getJSONObject("meta");

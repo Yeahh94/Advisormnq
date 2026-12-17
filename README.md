@@ -1,6 +1,6 @@
 # Advisor MNQ
 
-App Android personale per la parte delle 21:50 della strategia **Adaptive Trend ibrida** (trend su QQQ3, dip-buy su MNQ).
+App Android personale per la strategia **Adaptive Trend ibrida**: alle 17:20 QQQ3 (trend) o difensivo (50% oro ETC + 50% Treasury 7-10a) quando si e' in liquidita'; alle 21:50 dip-buy su MNQ e, in liquidita' senza dip-buy, IBS su MNQ per una seduta.
 
 - Scarica il NDX da Yahoo (il prezzo di adesso fa da chiusura) e applica la regola con i parametri dell'autore:
   trend SMA200 +-3% e rendimento a 100 sedute +-5%; dip-buy con RSI(10) < 30 e SMA200 in salita su 50 sedute, stop -2%;
