@@ -40,19 +40,63 @@ public class MainActivity extends Activity {
 
     public static final String PREF = "advisormnq";
     private static final String FILE_REGISTRO = "registro.csv";
-    private static final double DIP_LEVA = 3.0;   // 3 = come QQQ3 a peso pieno
-    private static final int GIORNI_ROLL = 8;     // scadenza successiva quando mancano meno di questi giorni
+    private static final double DIP_LEVA = 3.0;      // 3 = come QQQ3 a peso pieno
+    private static final int GIORNI_ROLL = 8;        // scadenza MNQ successiva quando mancano meno di questi giorni
+    private static final double BANDA_MORTA = 0.125;  // ribilancio mensile QQQ3: vende solo oltre bersaglio + 0,125
 
     private static final int VERDE = 0xFF1E8E5A, ROSSO = 0xFFC0392B, GRIGIO = 0xFF3A4556, BLU = 0xFF2563A8, SFONDO = 0xFF0F1B2D;
+    private static final DateTimeFormatter HM = DateTimeFormatter.ofPattern("HH:mm");
 
     private SharedPreferences pref;
-    private TextView tOra, tAzione, tMotivo, tAvvisi, tDettagli;
-    private LinearLayout card;
-    private Button bEseguito;
+    private TextView tOra, tAvvisi, tDettagli;
+    private Scheda sQ, sM;
 
     // ultimo calcolo
-    private int bersaglio = -1, possedutiCalcolo = 0;
-    private String contratto = "", riepilogo = "";
+    private int bersQuote = -1, bersMnq = -1, primaQuote, primaMnq;
+    private String contratto = "", base = "";
+
+    /** Una scheda colorata con titolo, azione, motivo e pulsante Eseguito. */
+    private final class Scheda {
+        LinearLayout box;
+        TextView titolo, azione, motivo;
+        Button eseguito;
+
+        Scheda(LinearLayout col, String t, View.OnClickListener l) {
+            box = new LinearLayout(MainActivity.this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(18), dp(14), dp(18), dp(16));
+            box.setBackground(sfondo(GRIGIO));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, dp(12), 0, 0);
+            box.setLayoutParams(lp);
+            titolo = testo(13, 0xFFDCE6F2, true);
+            titolo.setText(t);
+            azione = testo(26, Color.WHITE, true);
+            azione.setGravity(Gravity.CENTER);
+            azione.setPadding(0, dp(6), 0, 0);
+            motivo = testo(14, 0xFFEAF1FA, false);
+            motivo.setGravity(Gravity.CENTER);
+            motivo.setPadding(0, dp(6), 0, dp(8));
+            eseguito = new Button(MainActivity.this);
+            eseguito.setText("Eseguito");
+            eseguito.setAllCaps(false);
+            eseguito.setTextColor(Color.WHITE);
+            eseguito.setBackground(sfondo(0x33FFFFFF));
+            eseguito.setOnClickListener(l);
+            box.addView(titolo);
+            box.addView(azione);
+            box.addView(motivo);
+            box.addView(eseguito);
+            col.addView(box);
+        }
+
+        void mostra(String a, String m, int colore, boolean bottone) {
+            azione.setText(a);
+            motivo.setText(m);
+            box.setBackground(sfondo(colore));
+            eseguito.setVisibility(bottone ? View.VISIBLE : View.GONE);
+        }
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -94,7 +138,7 @@ public class MainActivity extends Activity {
         x.setTextColor(Color.WHITE);
         x.setBackground(sfondo(0xFF22324A));
         x.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(50), 1f);
         lp.setMargins(dp(4), dp(4), dp(4), dp(4));
         x.setLayoutParams(lp);
         return x;
@@ -112,138 +156,159 @@ public class MainActivity extends Activity {
         titolo.setText("Advisor MNQ");
         col.addView(titolo);
         TextView sotto = testo(13, 0xFF8FA3BF, false);
-        sotto.setText("Adaptive Trend ibrido - dip-buy delle 21:50");
+        sotto.setText("Adaptive Trend ibrido - QQQ3 alle 17:20, MNQ alle 21:50");
         col.addView(sotto);
         tOra = testo(14, 0xFFB8C7DC, false);
-        tOra.setPadding(0, dp(10), 0, dp(10));
+        tOra.setPadding(0, dp(10), 0, 0);
         col.addView(tOra);
 
-        card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(20), dp(22), dp(20), dp(22));
-        card.setBackground(sfondo(GRIGIO));
-        tAzione = testo(30, Color.WHITE, true);
-        tAzione.setGravity(Gravity.CENTER);
-        tMotivo = testo(15, 0xFFEAF1FA, false);
-        tMotivo.setGravity(Gravity.CENTER);
-        tMotivo.setPadding(0, dp(8), 0, 0);
-        card.addView(tAzione);
-        card.addView(tMotivo);
-        col.addView(card);
+        sQ = new Scheda(col, "17:20  -  QQQ3 (trend)", v -> eseguitoQqq3());
+        sM = new Scheda(col, "21:50  -  MNQ (dip-buy)", v -> eseguitoMnq());
 
         tAvvisi = testo(14, 0xFFFF8A80, true);
         tAvvisi.setPadding(dp(4), dp(12), dp(4), 0);
         col.addView(tAvvisi);
 
         LinearLayout r1 = new LinearLayout(this);
-        r1.setPadding(0, dp(14), 0, 0);
+        r1.setPadding(0, dp(10), 0, 0);
         r1.addView(bottone("Aggiorna", v -> aggiorna()));
-        bEseguito = bottone("Eseguito", v -> eseguito());
-        r1.addView(bEseguito);
+        r1.addView(bottone("Impostazioni", v -> impostazioni()));
+        r1.addView(bottone("Storico", v -> storico()));
         col.addView(r1);
-        LinearLayout r2 = new LinearLayout(this);
-        r2.addView(bottone("Impostazioni", v -> impostazioni()));
-        r2.addView(bottone("Storico", v -> storico()));
-        col.addView(r2);
 
-        tDettagli = testo(14, 0xFFC9D6E8, false);
+        tDettagli = testo(13, 0xFFC9D6E8, false);
         tDettagli.setTypeface(Typeface.MONOSPACE);
         tDettagli.setPadding(dp(14), dp(14), dp(14), dp(14));
         tDettagli.setBackground(sfondo(0xFF16263C));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, dp(14), 0, 0);
+        lp.setMargins(0, dp(12), 0, 0);
         tDettagli.setLayoutParams(lp);
         col.addView(tDettagli);
 
         setContentView(sv);
     }
 
-    private void mostra(String azione, String motivo, int colore) {
-        tAzione.setText(azione);
-        tMotivo.setText(motivo);
-        card.setBackground(sfondo(colore));
-    }
-
     // ---------------------------------------------------------------- calcolo
 
-    private static ZonedDateTime chiusuraUsa(LocalDate g) {
-        return ZonedDateTime.of(g, LocalTime.of(16, 0), Dati.NY).withZoneSameInstant(ZoneId.systemDefault());
-    }
-
     private void aggiorna() {
-        mostra("...", "Scarico i dati da Yahoo", GRIGIO);
+        sQ.mostra("...", "Scarico i dati da Yahoo", GRIGIO, false);
+        sM.mostra("...", "", GRIGIO, false);
         tAvvisi.setText("");
-        bEseguito.setEnabled(false);
         new Thread(() -> {
             try {
                 Dati.Serie ndx = Dati.scarica("^NDX", "5y");
-                Dati.Serie fx = Dati.scarica("EURUSD=X", "5d");
-                runOnUiThread(() -> calcola(ndx, fx));
+                Dati.Serie fx = null, q3 = null;
+                try { fx = Dati.scarica("EURUSD=X", "5d"); } catch (Exception ignorata) { }
+                try { q3 = Dati.scarica("QQQ3.MI", "5d"); } catch (Exception ignorata) { }
+                final Dati.Serie f = fx, q = q3;
+                runOnUiThread(() -> calcola(ndx, f, q));
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    mostra("ERRORE DATI", e.getMessage() + "\nRiprova fra un minuto.", ROSSO);
+                    sQ.mostra("ERRORE DATI", e.getMessage() + "\nRiprova fra un minuto.", ROSSO, false);
+                    sM.mostra("ERRORE DATI", "", ROSSO, false);
                     tDettagli.setText("");
                 });
             }
         }).start();
     }
 
-    private void calcola(Dati.Serie ndx, Dati.Serie fx) {
+    private static double ultimo(Dati.Serie s) {
+        if (s == null || s.chiusure.isEmpty()) return Double.NaN;
+        return Double.isNaN(s.prezzoAdesso) ? s.chiusure.get(s.chiusure.size() - 1) : s.prezzoAdesso;
+    }
+
+    /** Primo giorno feriale del mese con giorno >= giornoPac (i festivi non sono considerati). */
+    private static boolean giornoPac(LocalDate g, int giornoPac) {
+        if (g.getDayOfWeek() == DayOfWeek.SATURDAY || g.getDayOfWeek() == DayOfWeek.SUNDAY || g.getDayOfMonth() < giornoPac) return false;
+        for (LocalDate d = g.minusDays(1); d.getMonthValue() == g.getMonthValue() && d.getDayOfMonth() >= giornoPac; d = d.minusDays(1)) {
+            if (d.getDayOfWeek() != DayOfWeek.SATURDAY && d.getDayOfWeek() != DayOfWeek.SUNDAY) return false;
+        }
+        return true;
+    }
+
+    private void calcola(Dati.Serie ndx, Dati.Serie fx, Dati.Serie q3) {
         List<String> avvisi = new ArrayList<>();
         ZonedDateTime adesso = ZonedDateTime.now(ZoneId.systemDefault());
         LocalDate oggiNy = adesso.withZoneSameInstant(Dati.NY).toLocalDate();
+        LocalDate oggiIt = adesso.withZoneSameInstant(Promemoria.ROMA).toLocalDate();
         int n = ndx.chiusure.size();
         double[] px = new double[n];
         for (int i = 0; i < n; i++) px[i] = ndx.chiusure.get(i);
-        LocalDate ultimo = ndx.date.get(n - 1);
-        if (ultimo.equals(oggiNy)) {
+        if (ndx.date.get(n - 1).equals(oggiNy)) {
             if (!Double.isNaN(ndx.prezzoAdesso)) px[n - 1] = ndx.prezzoAdesso;
         } else {
-            avvisi.add("L'ultimo dato del NDX e' del " + ultimo + ": oggi la borsa USA e' chiusa o Yahoo non ha ancora il dato.");
+            avvisi.add("L'ultimo dato del NDX e' del " + ndx.date.get(n - 1) + ": oggi la borsa USA e' chiusa o Yahoo non ha ancora il dato.");
         }
-
-        ZonedDateTime chiusura = chiusuraUsa(oggiNy);
-        long min = Duration.between(adesso, chiusura).toMinutes();
-        DateTimeFormatter hm = DateTimeFormatter.ofPattern("HH:mm");
+        ZonedDateTime chiusuraUsa = ZonedDateTime.of(oggiNy, LocalTime.of(16, 0), Dati.NY).withZoneSameInstant(ZoneId.systemDefault());
+        long minUsa = Duration.between(adesso, chiusuraUsa).toMinutes();
         boolean feriale = oggiNy.getDayOfWeek() != DayOfWeek.SATURDAY && oggiNy.getDayOfWeek() != DayOfWeek.SUNDAY;
-        tOra.setText(feriale ? ("Chiusura USA oggi alle " + chiusura.format(hm) + (min > 0 ? "  (fra " + min + " min)" : "  (gia' chiusa)"))
+        tOra.setText(feriale ? "Chiusura Milano 17:30  |  Chiusura USA " + chiusuraUsa.format(HM) + (minUsa > 0 ? " (fra " + minUsa + " min)" : " (chiusa)")
                 : "Oggi la borsa USA e' chiusa");
-        if (feriale && min > 30) avvisi.add("Mancano " + min + " minuti alla chiusura: il prezzo di adesso non e' ancora una buona stima.");
 
         Strategia s = new Strategia(px);
         int i = n - 1;
-        int oggi = s.stato[i], ieri = s.stato[i - 1];
-        double peso = s.pesoDip(i);
-        double eurusd = fx.chiusure.isEmpty() ? 1.08 : fx.chiusure.get(fx.chiusure.size() - 1);
         double nav = Double.parseDouble(pref.getString("nav", "50000"));
         double leva = Double.parseDouble(pref.getString("leva", "1.0"));
         int max = Integer.parseInt(pref.getString("max", "4"));
-        int posseduti = pref.getInt("posseduti", 0);
-
-        int calcolati = peso > 0 ? (int) Math.round(DIP_LEVA * leva * peso * nav * eurusd / (px[i] * 2)) : 0;
-        bersaglio = Math.min(max, calcolati);
-        if (calcolati > max) avvisi.add("Il calcolo dice " + calcolati + " contratti ma il tetto e' " + max + ": controlla NAV e prezzo, o alza il tetto.");
-        possedutiCalcolo = posseduti;
-        contratto = nomeContratto(oggiNy);
-        int diff = bersaglio - posseduti;
-
-        String motivo;
-        if (oggi == 2 && ieri != 2) motivo = String.format(Locale.ITALY, "Entra nel dip-buy: RSI %.1f sotto %d, SMA200 in salita", s.rsi[i], (int) Strategia.RSI_SOGLIA);
-        else if (oggi == 2) motivo = "Dip-buy in corso";
-        else if (ieri == 2 && oggi == 1) motivo = "Il trend si e' acceso: chiudi l'MNQ, domani alle 17:20 passi su QQQ3";
-        else if (ieri == 2) motivo = "STOP: il NDX e' sotto l'ingresso di oltre il " + (int) (Strategia.STOP * 100) + "%";
-        else if (oggi == 1) motivo = "Trend acceso: la posizione e' su QQQ3, niente MNQ";
-        else motivo = "Trend spento, nessun dip-buy: liquidita'";
-        if (oggi == 2 && s.dim[i] == 0) motivo += " - ma volatilita' di crisi: peso zero";
-        if (oggi == 2) motivo += String.format(Locale.ITALY, "\nStop se il NDX chiude sotto %,.0f", s.ingresso[i] * (1 - Strategia.STOP));
-
-        if (diff > 0) mostra("COMPRA " + diff + " " + contratto, motivo, VERDE);
-        else if (diff < 0) mostra("VENDI " + (-diff) + " " + contratto, motivo, ROSSO);
-        else if (posseduti > 0) mostra("TIENI " + posseduti + " MNQ", motivo, BLU);
-        else mostra("NESSUN ORDINE", motivo, GRIGIO);
-        bEseguito.setEnabled(diff != 0);
-
+        int pac = Integer.parseInt(pref.getString("pac", "1"));
+        primaMnq = pref.getInt("posseduti", 0);
+        primaQuote = pref.getInt("quote", 0);
+        double eurusd = ultimo(fx);
+        if (Double.isNaN(eurusd)) { eurusd = 1.08; avvisi.add("Cambio EUR/USD non disponibile: uso 1,08."); }
+        double pQ3 = ultimo(q3);
         String[] nomi = {"spento", "trend (QQQ3)", "dip-buy"};
+
+        // ---------- QQQ3 (17:20): peso = leva x dimensione se il trend e' acceso ----------
+        double wOggi = s.stato[i] == 1 ? leva * s.dim[i] : 0.0;
+        double wIeri = s.stato[i - 1] == 1 ? leva * s.dim[i - 1] : 0.0;
+        boolean ePac = giornoPac(oggiIt, pac);
+        String motQ;
+        if (wOggi != wIeri) motQ = String.format(Locale.ITALY, "Peso cambiato: %.2f -> %.2f", wIeri, wOggi);
+        else if (wOggi > 0 && ePac) motQ = String.format(Locale.ITALY, "Giorno del versamento: ribilancio al peso %.2f", wOggi);
+        else motQ = String.format(Locale.ITALY, "Peso invariato (%.2f)", wOggi);
+        if (s.stato[i] == 1 && s.dim[i] == 0) motQ += " - volatilita' di crisi";
+        if (s.stato[i] != 1) motQ += "\nTrend spento: niente QQQ3";
+        if (Double.isNaN(pQ3) || pQ3 <= 0) {
+            bersQuote = -1;
+            sQ.mostra(wOggi > 0 ? String.format(Locale.ITALY, "PESO %.0f%% DEL NAV", wOggi * 100) : "NIENTE QQQ3",
+                    motQ + "\nPrezzo QQQ3 non disponibile: calcola tu le quote", wOggi != wIeri ? BLU : GRIGIO, false);
+        } else {
+            int ideale = (int) Math.floor(wOggi * nav / pQ3);
+            double levaAtt = primaQuote * pQ3 / nav;
+            if (wOggi != wIeri || primaQuote > 0 && wOggi == 0) bersQuote = ideale;
+            else if (ePac && wOggi > 0 && (levaAtt < wOggi || levaAtt > wOggi + BANDA_MORTA)) bersQuote = ideale;
+            else bersQuote = primaQuote;
+            int d = bersQuote - primaQuote;
+            if (d > 0) sQ.mostra("COMPRA " + d + " QQQ3", motQ, VERDE, true);
+            else if (d < 0) sQ.mostra("VENDI " + (-d) + " QQQ3", motQ, ROSSO, true);
+            else if (primaQuote > 0) sQ.mostra("TIENI " + primaQuote + " QQQ3", motQ, BLU, false);
+            else sQ.mostra("NESSUN ORDINE", motQ, GRIGIO, false);
+        }
+
+        // ---------- MNQ (21:50): dip-buy ----------
+        if (feriale && minUsa > 30) avvisi.add("Per l'MNQ mancano " + minUsa + " minuti alla chiusura USA: il segnale delle 21:50 puo' ancora cambiare.");
+        double peso = s.pesoDip(i);
+        int calcolati = peso > 0 ? (int) Math.round(DIP_LEVA * leva * peso * nav * eurusd / (px[i] * 2)) : 0;
+        bersMnq = Math.min(max, calcolati);
+        if (calcolati > max) avvisi.add("Il calcolo MNQ dice " + calcolati + " contratti ma il tetto e' " + max + ": controlla NAV e prezzo, o alza il tetto.");
+        contratto = nomeContratto(oggiNy);
+        int oggi = s.stato[i], ieri = s.stato[i - 1];
+        String motM;
+        if (oggi == 2 && ieri != 2) motM = String.format(Locale.ITALY, "Entra nel dip-buy: RSI %.1f sotto %d, SMA200 in salita", s.rsi[i], (int) Strategia.RSI_SOGLIA);
+        else if (oggi == 2) motM = "Dip-buy in corso";
+        else if (ieri == 2 && oggi == 1) motM = "Il trend si e' acceso: chiudi l'MNQ, domani alle 17:20 passi su QQQ3";
+        else if (ieri == 2) motM = "STOP: il NDX e' sotto l'ingresso di oltre il " + (int) (Strategia.STOP * 100) + "%";
+        else if (oggi == 1) motM = "Trend acceso: la posizione e' su QQQ3, niente MNQ";
+        else motM = "Trend spento, nessun dip-buy: liquidita'";
+        if (oggi == 2 && s.dim[i] == 0) motM += " - ma volatilita' di crisi: peso zero";
+        if (oggi == 2) motM += String.format(Locale.ITALY, "\nStop se il NDX chiude sotto %,.0f", s.ingresso[i] * (1 - Strategia.STOP));
+        int dm = bersMnq - primaMnq;
+        if (dm > 0) sM.mostra("COMPRA " + dm + " " + contratto, motM, VERDE, true);
+        else if (dm < 0) sM.mostra("VENDI " + (-dm) + " " + contratto, motM, ROSSO, true);
+        else if (primaMnq > 0) sM.mostra("TIENI " + primaMnq + " MNQ", motM, BLU, false);
+        else sM.mostra("NESSUN ORDINE", motM, GRIGIO, false);
+
+        // ---------- dettagli ----------
         StringBuilder d = new StringBuilder();
         d.append(String.format(Locale.ITALY, "NDX          %,.2f%n", px[i]));
         d.append(String.format(Locale.ITALY, "SMA200       %,.0f  (%+.1f%%)%n", s.sma[i], (px[i] / s.sma[i] - 1) * 100));
@@ -252,17 +317,18 @@ public class MainActivity extends Activity {
         d.append(String.format(Locale.ITALY, "Vol 10/20/200 %.0f%% / %.0f%% / %.0f%%%n", s.vol10[i] * 100, s.vol20[i] * 100, s.vol200[i] * 100));
         d.append(String.format(Locale.ITALY, "Dimensione   %s%n", s.dim[i] == 1 ? "1 (piena)" : s.dim[i] == 0.5 ? "0,5 (meta')" : "0 (crisi)"));
         d.append("Stato        ieri ").append(nomi[ieri]).append(" -> oggi ").append(nomi[oggi]).append('\n');
-        d.append(String.format(Locale.ITALY, "Contratti    hai %d, bersaglio %d (tetto %d)%n", posseduti, bersaglio, max));
+        d.append(String.format(Locale.ITALY, "QQQ3         %s EUR, hai %d quote%n", Double.isNaN(pQ3) ? "n/d" : String.format(Locale.ITALY, "%,.2f", pQ3), primaQuote));
+        d.append(String.format(Locale.ITALY, "MNQ          hai %d, bersaglio %d (tetto %d)%n", primaMnq, bersMnq, max));
         d.append(String.format(Locale.ITALY, "NAV          %,.0f EUR  (EUR/USD %.4f, leva %.2f)", nav, eurusd, leva));
         tDettagli.setText(d.toString());
         tAvvisi.setText(String.join("\n", avvisi));
 
-        riepilogo = String.format(Locale.US, "%s,%s,%.2f,%.1f,%s,%.1f,%d,%d", adesso.toLocalDate(), adesso.format(hm), px[i], s.rsi[i],
-                nomi[oggi], s.dim[i], bersaglio, posseduti);
-        String chiave = adesso.toLocalDate() + "|" + oggi + "|" + bersaglio + "|" + posseduti;
-        if (!chiave.equals(pref.getString("ultimo_segnale", ""))) {        // una riga per segnale diverso, non a ogni aggiornamento
+        base = String.format(Locale.US, "%s,%s,%.2f,%.1f,%s,%.1f", adesso.toLocalDate(), adesso.format(HM), px[i], s.rsi[i], nomi[oggi], s.dim[i]);
+        String chiave = adesso.toLocalDate() + "|" + oggi + "|" + bersQuote + "|" + bersMnq + "|" + primaQuote + "|" + primaMnq;
+        if (!chiave.equals(pref.getString("ultimo_segnale", ""))) {     // una riga per segnale diverso, non a ogni aggiornamento
             pref.edit().putString("ultimo_segnale", chiave).apply();
-            registra(riepilogo + "," + posseduti + "," + contratto + ",segnale," + motivo.replace(",", ";").replace("\n", " "));
+            registra(base + ",QQQ3," + primaQuote + "," + bersQuote + ",segnale," + motQ.replace(",", ";").replace("\n", " "));
+            registra(base + "," + contratto + "," + primaMnq + "," + bersMnq + ",segnale," + motM.replace(",", ";").replace("\n", " "));
         }
     }
 
@@ -287,14 +353,28 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- azioni
 
-    private void eseguito() {
-        if (bersaglio < 0) return;
+    private void eseguitoQqq3() {
+        if (bersQuote < 0) return;
         new AlertDialog.Builder(this)
-                .setTitle("Ordine eseguito?")
-                .setMessage("Confermi di avere ora " + bersaglio + " MNQ?")
+                .setTitle("Ordine QQQ3 eseguito?")
+                .setMessage("Confermi di avere ora " + bersQuote + " quote di QQQ3?")
                 .setPositiveButton("Si'", (d, w) -> {
-                    pref.edit().putInt("posseduti", bersaglio).apply();
-                    registra(riepilogo + "," + bersaglio + "," + contratto + ",ESEGUITO,da " + possedutiCalcolo + " a " + bersaglio);
+                    pref.edit().putInt("quote", bersQuote).apply();
+                    registra(base + ",QQQ3," + primaQuote + "," + bersQuote + ",ESEGUITO,da " + primaQuote + " a " + bersQuote);
+                    aggiorna();
+                })
+                .setNegativeButton("No", null)
+                .show();
+    }
+
+    private void eseguitoMnq() {
+        if (bersMnq < 0) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Ordine MNQ eseguito?")
+                .setMessage("Confermi di avere ora " + bersMnq + " MNQ?")
+                .setPositiveButton("Si'", (d, w) -> {
+                    pref.edit().putInt("posseduti", bersMnq).apply();
+                    registra(base + "," + contratto + "," + primaMnq + "," + bersMnq + ",ESEGUITO,da " + primaMnq + " a " + bersMnq);
                     aggiorna();
                 })
                 .setNegativeButton("No", null)
@@ -317,11 +397,13 @@ public class MainActivity extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(dp(20), dp(10), dp(20), 0);
         EditText eNav = campo(l, "NAV del conto (EUR)", pref.getString("nav", "50000"), true);
-        EditText eLeva = campo(l, "Leva (1.0 = come testato)", pref.getString("leva", "1.0"), true);
-        EditText eMax = campo(l, "Tetto contratti MNQ", pref.getString("max", "4"), false);
+        EditText eLeva = campo(l, "Leva (1.0 = come testato; vale per QQQ3 e MNQ)", pref.getString("leva", "1.0"), true);
+        EditText eQuote = campo(l, "Quote QQQ3 che hai adesso", String.valueOf(pref.getInt("quote", 0)), false);
         EditText ePos = campo(l, "MNQ che hai adesso", String.valueOf(pref.getInt("posseduti", 0)), false);
+        EditText eMax = campo(l, "Tetto contratti MNQ", pref.getString("max", "4"), false);
+        EditText ePac = campo(l, "Giorno del versamento mensile (ribilancio QQQ3)", pref.getString("pac", "1"), false);
         CheckBox cProm = new CheckBox(this);
-        cProm.setText("Promemoria " + Promemoria.MINUTI_PRIMA + " minuti prima della chiusura USA");
+        cProm.setText("Promemoria alle 17:15 e " + Promemoria.MINUTI_PRIMA + " minuti prima della chiusura USA");
         cProm.setChecked(pref.getBoolean("promemoria", true));
         l.addView(cProm);
         ScrollView sv = new ScrollView(this);
@@ -333,11 +415,13 @@ public class MainActivity extends Activity {
                     try {
                         double nav = Double.parseDouble(eNav.getText().toString().replace(',', '.'));
                         double leva = Double.parseDouble(eLeva.getText().toString().replace(',', '.'));
-                        int max = Integer.parseInt(eMax.getText().toString());
+                        int quote = Integer.parseInt(eQuote.getText().toString());
                         int pos = Integer.parseInt(ePos.getText().toString());
+                        int max = Integer.parseInt(eMax.getText().toString());
+                        int pac = Integer.parseInt(ePac.getText().toString());
                         pref.edit().putString("nav", String.valueOf(nav)).putString("leva", String.valueOf(leva))
-                                .putString("max", String.valueOf(max)).putInt("posseduti", pos)
-                                .putBoolean("promemoria", cProm.isChecked()).apply();
+                                .putInt("quote", quote).putInt("posseduti", pos).putString("max", String.valueOf(max))
+                                .putString("pac", String.valueOf(pac)).putBoolean("promemoria", cProm.isChecked()).apply();
                         if (cProm.isChecked()) Promemoria.programma(this); else Promemoria.cancella(this);
                         aggiorna();
                     } catch (Exception e) {
@@ -353,7 +437,7 @@ public class MainActivity extends Activity {
             File f = new File(getFilesDir(), FILE_REGISTRO);
             boolean nuovo = !f.exists();
             try (FileWriter w = new FileWriter(f, true)) {
-                if (nuovo) w.write("data,ora,ndx,rsi,stato,dimensione,bersaglio,prima,dopo,contratto,tipo,nota\n");
+                if (nuovo) w.write("data,ora,ndx,rsi,stato,dimensione,strumento,prima,bersaglio,tipo,nota\n");
                 w.write(riga + "\n");
             }
         } catch (Exception ignorata) {
@@ -362,15 +446,14 @@ public class MainActivity extends Activity {
     }
 
     private void storico() {
-        String contenuto;
         try {
             File f = new File(getFilesDir(), FILE_REGISTRO);
             List<String> righe = f.exists() ? Files.readAllLines(f.toPath()) : new ArrayList<>();
-            contenuto = String.join("\n", righe);
+            final String tutto = String.join("\n", righe);
             List<String> ultime = new ArrayList<>(righe.size() > 1 ? righe.subList(1, righe.size()) : new ArrayList<>());
             Collections.reverse(ultime);
             StringBuilder sb = new StringBuilder();
-            for (int k = 0; k < Math.min(60, ultime.size()); k++) sb.append(ultime.get(k)).append("\n\n");
+            for (int k = 0; k < Math.min(80, ultime.size()); k++) sb.append(ultime.get(k)).append("\n\n");
             TextView t = testo(12, 0xFFE6EDF5, false);
             t.setTypeface(Typeface.MONOSPACE);
             t.setPadding(dp(16), dp(10), dp(16), dp(10));
@@ -378,7 +461,6 @@ public class MainActivity extends Activity {
             t.setTextIsSelectable(true);
             ScrollView sv = new ScrollView(this);
             sv.addView(t);
-            final String tutto = contenuto;
             new AlertDialog.Builder(this)
                     .setTitle("Storico (dal piu' recente)")
                     .setView(sv)
