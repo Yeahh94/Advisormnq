@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'it.guido.advisormnq'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'it.guido.advisormnq'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    // chiave fissa nel repository: cosi' ogni nuova versione si installa sopra la vecchia senza perdere le impostazioni
+    signingConfigs {
+        fissa {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.fissa }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

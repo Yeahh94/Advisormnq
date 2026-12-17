@@ -1,0 +1,14 @@
+# Advisor MNQ
+
+App Android personale per la parte delle 21:50 della strategia **Adaptive Trend ibrida** (trend su QQQ3, dip-buy su MNQ).
+
+- Scarica il NDX da Yahoo (il prezzo di adesso fa da chiusura) e applica la regola con i parametri dell'autore:
+  trend SMA200 +-3% e rendimento a 100 sedute +-5%; dip-buy con RSI(10) < 30 e SMA200 in salita su 50 sedute, stop -2%;
+  dimensione 1 / 0,5 / 0 secondo la volatilita'.
+- Dice cosa fare (COMPRA / VENDI / TIENI / NESSUN ORDINE) e quanti contratti: 3 x leva x dimensione x NAV / valore di 1 MNQ.
+- **Non manda ordini**: si eseguono a mano sull'app IBKR.
+- Promemoria 15 minuti prima della chiusura USA, registro delle operazioni condivisibile in CSV.
+
+Il calcolo e' verificato identico a `qqq3_adaptive_ibrido.py` / `dip_mnq_telefono.py` (NDX 1985-2026).
+
+L'APK si compila da solo a ogni modifica (scheda **Actions** -> ultima esecuzione -> *Advisormnq-apk*).
