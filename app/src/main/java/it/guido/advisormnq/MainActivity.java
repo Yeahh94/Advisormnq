@@ -176,9 +176,12 @@ public class MainActivity extends Activity {
         LinearLayout r1 = new LinearLayout(this);
         r1.setPadding(0, dp(10), 0, 0);
         r1.addView(bottone("Aggiorna", v -> aggiorna()));
-        r1.addView(bottone("Impostazioni", v -> impostazioni()));
-        r1.addView(bottone("Storico", v -> storico()));
+        r1.addView(bottone("Versamento", v -> versamento()));
         col.addView(r1);
+        LinearLayout r2 = new LinearLayout(this);
+        r2.addView(bottone("Impostazioni", v -> impostazioni()));
+        r2.addView(bottone("Storico", v -> storico()));
+        col.addView(r2);
 
         tDettagli = testo(13, 0xFFC9D6E8, false);
         tDettagli.setTypeface(Typeface.MONOSPACE);
@@ -226,15 +229,6 @@ public class MainActivity extends Activity {
         return Double.isNaN(s.prezzoAdesso) ? s.chiusure.get(s.chiusure.size() - 1) : s.prezzoAdesso;
     }
 
-    /** Primo giorno feriale del mese con giorno >= giornoPac (i festivi non sono considerati). */
-    private static boolean giornoPac(LocalDate g, int giornoPac) {
-        if (g.getDayOfWeek() == DayOfWeek.SATURDAY || g.getDayOfWeek() == DayOfWeek.SUNDAY || g.getDayOfMonth() < giornoPac) return false;
-        for (LocalDate d = g.minusDays(1); d.getMonthValue() == g.getMonthValue() && d.getDayOfMonth() >= giornoPac; d = d.minusDays(1)) {
-            if (d.getDayOfWeek() != DayOfWeek.SATURDAY && d.getDayOfWeek() != DayOfWeek.SUNDAY) return false;
-        }
-        return true;
-    }
-
     private void calcola(Dati.Serie ndx, Dati.Serie fx, Dati.Serie q3, Dati.Serie qqq, Dati.Serie oro, Dati.Serie tre) {
         List<String> avvisi = new ArrayList<>();
         ZonedDateTime adesso = ZonedDateTime.now(ZoneId.systemDefault());
@@ -259,8 +253,9 @@ public class MainActivity extends Activity {
         double nav = Double.parseDouble(pref.getString("nav", "50000"));
         double leva = Double.parseDouble(pref.getString("leva", "1.0"));
         int max = Integer.parseInt(pref.getString("max", "4"));
-        int pac = Integer.parseInt(pref.getString("pac", "1"));
-        double pacImporto = Double.parseDouble(pref.getString("pac_importo", "1000"));
+        String oggiStr = oggiIt.toString();
+        boolean ePac = oggiStr.equals(pref.getString("vers_data", "")) && !oggiStr.equals(pref.getString("vers_fatto", ""));
+        double pacImporto = Double.parseDouble(pref.getString("vers_importo", "0"));
         boolean difOn = pref.getBoolean("dif_on", true), ibsOn = pref.getBoolean("ibs_on", true);
         double ibsLeva = Double.parseDouble(pref.getString("ibs_leva", "1.0"));
         difPrima = pref.getBoolean("difensivo", false);
@@ -280,10 +275,9 @@ public class MainActivity extends Activity {
         // ---------- QQQ3 (17:20): peso = leva x dimensione se il trend e' acceso ----------
         double wOggi = s.stato[i] == 1 ? leva * s.dim[i] : 0.0;
         double wIeri = s.stato[i - 1] == 1 ? leva * s.dim[i - 1] : 0.0;
-        boolean ePac = giornoPac(oggiIt, pac);
         String motQ;
         if (wOggi != wIeri) motQ = String.format(Locale.ITALY, "Peso cambiato: %.2f -> %.2f", wIeri, wOggi);
-        else if (wOggi > 0 && ePac) motQ = String.format(Locale.ITALY, "Giorno del versamento: ribilancio al peso %.2f", wOggi);
+        else if (wOggi > 0 && ePac) motQ = String.format(Locale.ITALY, "Versamento di oggi (%,.0f EUR): ribilancio al peso %.2f", pacImporto, wOggi);
         else motQ = String.format(Locale.ITALY, "Peso invariato (%.2f)", wOggi);
         if (s.stato[i] == 1 && s.dim[i] == 0) motQ += " - volatilita' di crisi";
         if (s.stato[i] != 1) motQ += "\nTrend spento: niente QQQ3";
@@ -431,7 +425,7 @@ public class MainActivity extends Activity {
                 .setTitle("Operazione delle 17:20 eseguita?")
                 .setMessage("Confermi di avere ora " + bersQuote + " QQQ3, " + oroDopo + " quote di oro e " + treDopo + " di Treasury?")
                 .setPositiveButton("Si'", (d, w) -> {
-                    pref.edit().putInt("quote", bersQuote).putBoolean("difensivo", difDopo && (oroDopo + treDopo) > 0)
+                    pref.edit().putString("vers_fatto", pref.getString("vers_data", "")).putInt("quote", bersQuote).putBoolean("difensivo", difDopo && (oroDopo + treDopo) > 0)
                             .putInt("quote_oro", oroDopo).putInt("quote_tre", treDopo).apply();
                     registra(base + ",QQQ3," + primaQuote + "," + bersQuote + ",ESEGUITO,da " + primaQuote + " a " + bersQuote + " quote; oro " + oroDopo + " tre " + treDopo);
                     aggiorna();
@@ -465,6 +459,32 @@ public class MainActivity extends Activity {
         return e;
     }
 
+    private void versamento() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(20), dp(10), dp(20), 0);
+        EditText e = campo(l, "Quanto hai versato oggi sul conto (EUR)?", pref.getString("pac_importo", "1000"), true);
+        new AlertDialog.Builder(this)
+                .setTitle("Versamento di oggi")
+                .setView(l)
+                .setPositiveButton("Registra", (d, w) -> {
+                    try {
+                        double imp = Double.parseDouble(e.getText().toString().replace(',', '.'));
+                        if (imp <= 0) return;
+                        double nav = Double.parseDouble(pref.getString("nav", "50000")) + imp;
+                        String oggi = ZonedDateTime.now(Promemoria.ROMA).toLocalDate().toString();
+                        pref.edit().putString("nav", String.valueOf(nav)).putString("vers_data", oggi)
+                                .putString("vers_importo", String.valueOf(imp)).remove("vers_fatto").apply();
+                        registra(oggi + "," + ZonedDateTime.now().format(HM) + ",,,,,VERSAMENTO,,," + "ESEGUITO," + String.format(Locale.US, "%.2f EUR; NAV %.0f", imp, nav));
+                        aggiorna();
+                    } catch (Exception ex) {
+                        tAvvisi.setText("Importo non valido.");
+                    }
+                })
+                .setNegativeButton("Annulla", null)
+                .show();
+    }
+
     private EditText campoTesto(LinearLayout l, String etichetta, String valore) {
         TextView t = new TextView(this);
         t.setText(etichetta);
@@ -485,8 +505,7 @@ public class MainActivity extends Activity {
         EditText eQuote = campo(l, "Quote QQQ3 che hai adesso", String.valueOf(pref.getInt("quote", 0)), false);
         EditText ePos = campo(l, "MNQ che hai adesso", String.valueOf(pref.getInt("posseduti", 0)), false);
         EditText eMax = campo(l, "Tetto contratti MNQ", pref.getString("max", "4"), false);
-        EditText ePac = campo(l, "Giorno del versamento mensile (ribilancio QQQ3)", pref.getString("pac", "1"), false);
-        EditText ePacImp = campo(l, "Importo del versamento mensile (EUR)", pref.getString("pac_importo", "1000"), true);
+        EditText ePacImp = campo(l, "Importo abituale del versamento (EUR)", pref.getString("pac_importo", "1000"), true);
         EditText eIbsLeva = campo(l, "Leva IBS (nozionale MNQ = leva x NAV; testato 1.0)", pref.getString("ibs_leva", "1.0"), true);
         CheckBox cDif = new CheckBox(this);
         cDif.setText("Difensivo in liquidita' (50% oro ETC + 50% Treasury 7-10a)");
@@ -516,12 +535,11 @@ public class MainActivity extends Activity {
                         int quote = Integer.parseInt(eQuote.getText().toString());
                         int pos = Integer.parseInt(ePos.getText().toString());
                         int max = Integer.parseInt(eMax.getText().toString());
-                        int pac = Integer.parseInt(ePac.getText().toString());
                         double pacImp = Double.parseDouble(ePacImp.getText().toString().replace(',', '.'));
                         double ibsLeva = Double.parseDouble(eIbsLeva.getText().toString().replace(',', '.'));
                         pref.edit().putString("nav", String.valueOf(nav)).putString("leva", String.valueOf(leva))
                                 .putInt("quote", quote).putInt("posseduti", pos).putString("max", String.valueOf(max))
-                                .putString("pac", String.valueOf(pac)).putBoolean("promemoria", cProm.isChecked())
+                                .putBoolean("promemoria", cProm.isChecked())
                                 .putString("pac_importo", String.valueOf(pacImp)).putString("ibs_leva", String.valueOf(ibsLeva))
                                 .putBoolean("dif_on", cDif.isChecked())
                                 .putString("tk_oro", eTkOro.getText().toString().trim().toUpperCase())
