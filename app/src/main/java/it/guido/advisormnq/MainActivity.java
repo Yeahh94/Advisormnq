@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     // ultimo calcolo
     private int bersQuote = -1, bersMnq = -1, primaQuote, primaMnq;
     private boolean difDopo, difPrima;   // difensivo posseduto prima / dopo l'operazione delle 17:20
+    private int oroPrima, trePrima, oroDopo, treDopo;   // quote di oro ETC e Treasury prima / dopo
     private String contratto = "", base = "";
 
     /** Una scheda colorata con titolo, azione, motivo e pulsante Eseguito. */
@@ -205,8 +206,11 @@ public class MainActivity extends Activity {
                 Dati.Serie qqq = null;
                 try { q3 = Dati.scarica("QQQ3.MI", "5d"); } catch (Exception ignorata) { }
                 try { qqq = Dati.scarica("QQQ", "5d"); } catch (Exception ignorata) { }
-                final Dati.Serie f = fx, q = q3, b = qqq;
-                runOnUiThread(() -> calcola(ndx, f, q, b));
+                Dati.Serie oro = null, tre = null;
+                try { oro = Dati.scarica(pref.getString("tk_oro", "SGLN.MI"), "5d"); } catch (Exception ignorata) { }
+                try { tre = Dati.scarica(pref.getString("tk_tre", "IBTM.MI"), "5d"); } catch (Exception ignorata) { }
+                final Dati.Serie f = fx, q = q3, b = qqq, go = oro, tt = tre;
+                runOnUiThread(() -> calcola(ndx, f, q, b, go, tt));
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     sQ.mostra("ERRORE DATI", e.getMessage() + "\nRiprova fra un minuto.", ROSSO, false);
@@ -231,7 +235,7 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    private void calcola(Dati.Serie ndx, Dati.Serie fx, Dati.Serie q3, Dati.Serie qqq) {
+    private void calcola(Dati.Serie ndx, Dati.Serie fx, Dati.Serie q3, Dati.Serie qqq, Dati.Serie oro, Dati.Serie tre) {
         List<String> avvisi = new ArrayList<>();
         ZonedDateTime adesso = ZonedDateTime.now(ZoneId.systemDefault());
         LocalDate oggiNy = adesso.withZoneSameInstant(Dati.NY).toLocalDate();
@@ -261,6 +265,11 @@ public class MainActivity extends Activity {
         double ibsLeva = Double.parseDouble(pref.getString("ibs_leva", "1.0"));
         difPrima = pref.getBoolean("difensivo", false);
         difDopo = difPrima;
+        oroPrima = pref.getInt("quote_oro", 0); trePrima = pref.getInt("quote_tre", 0);
+        oroDopo = oroPrima; treDopo = trePrima;
+        String tkOro = pref.getString("tk_oro", "SGLN.MI").replace(".MI", ""), tkTre = pref.getString("tk_tre", "IBTM.MI").replace(".MI", "");
+        double pOro = ultimo(oro), pTre = ultimo(tre);
+        boolean prezziDif = !Double.isNaN(pOro) && pOro > 0 && !Double.isNaN(pTre) && pTre > 0;
         primaMnq = pref.getInt("posseduti", 0);
         primaQuote = pref.getInt("quote", 0);
         double eurusd = ultimo(fx);
@@ -291,33 +300,40 @@ public class MainActivity extends Activity {
             else if (primaQuote == 0) { bersQuote = ideale; motQ += "\nNon hai QQQ3 ma il trend e' acceso: ingresso"; }
             else if (ePac && (levaAtt < wOggi || levaAtt > wOggi + BANDA_MORTA)) bersQuote = ideale;
             else bersQuote = primaQuote;
-            difDopo = false;
+            difDopo = false; oroDopo = 0; treDopo = 0;
             int d = bersQuote - primaQuote;
-            String pre = difPrima ? "VENDI DIFENSIVO\n" : "";
-            if (difPrima) motQ += "\nPrima vendi tutto oro e Treasury, poi compra QQQ3";
+            String pre = difPrima ? "VENDI " + oroPrima + " " + tkOro + " + " + trePrima + " " + tkTre + "\n" : "";
+            if (difPrima) motQ += "\nPrima vendi tutto l'oro e i Treasury, poi compra QQQ3";
             if (d > 0) sQ.mostra(pre + "COMPRA " + d + " QQQ3", motQ, VERDE, true);
             else if (d < 0) sQ.mostra(pre + "VENDI " + (-d) + " QQQ3", motQ, ROSSO, true);
-            else if (difPrima) sQ.mostra("VENDI DIFENSIVO", motQ, ROSSO, true);
+            else if (difPrima) sQ.mostra("VENDI " + oroPrima + " " + tkOro + "\n+ " + trePrima + " " + tkTre, motQ, ROSSO, true);
             else sQ.mostra("TIENI " + primaQuote + " QQQ3", motQ, BLU, false);
         } else if (wOggi > 0) {
             sQ.mostra(String.format(Locale.ITALY, "PESO QQQ3 %.0f%% DEL NAV", wOggi * 100), motQ + (difPrima ? "\nPrima vendi oro e Treasury" : ""), BLU, false);
         } else {
-            // in liquidita': si esce da QQQ3 e (se attivo) si tiene il difensivo
+            // in liquidita': si esce da QQQ3 e (se attivo) si tiene il difensivo 50% oro ETC + 50% Treasury
             bersQuote = 0;
             difDopo = difOn;
-            String dif = String.format(Locale.ITALY, "%,.0f EUR in oro ETC + %,.0f EUR in Treasury 7-10a", metaDif, metaDif);
+            int qOro = prezziDif ? (int) Math.floor(metaDif / pOro) : 0, qTre = prezziDif ? (int) Math.floor(metaDif / pTre) : 0;
+            String compra = prezziDif ? "COMPRA " + qOro + " " + tkOro + "\n+ " + qTre + " " + tkTre : "COMPRA DIFENSIVO";
+            String dett = prezziDif ? String.format(Locale.ITALY, "%s %,.2f EUR, %s %,.2f EUR (circa %,.0f EUR ciascuno)", tkOro, pOro, tkTre, pTre, metaDif)
+                    : String.format(Locale.ITALY, "Prezzi non disponibili: %,.0f EUR in %s + %,.0f EUR in %s", metaDif, tkOro, metaDif, tkTre);
             if (primaQuote > 0) {
-                sQ.mostra("VENDI " + primaQuote + " QQQ3" + (difOn && !difPrima ? "\nCOMPRA DIFENSIVO" : ""),
-                        motQ + (difOn && !difPrima ? "\nCon il ricavato: " + dif : ""), ROSSO, true);
+                if (difOn && !difPrima) { oroDopo = qOro; treDopo = qTre; }
+                sQ.mostra("VENDI " + primaQuote + " QQQ3" + (difOn && !difPrima ? "\n" + compra : ""),
+                        motQ + (difOn && !difPrima ? "\nCon il ricavato. " + dett : ""), ROSSO, true);
             } else if (difOn && !difPrima) {
-                sQ.mostra("COMPRA DIFENSIVO", motQ + "\n" + dif, VERDE, true);
-            } else if (difOn && ePac) {
-                sQ.mostra("TIENI DIFENSIVO", motQ + String.format(Locale.ITALY, "\nVersamento: %,.0f EUR in oro + %,.0f EUR in Treasury", pacImporto / 2, pacImporto / 2), BLU, false);
+                oroDopo = qOro; treDopo = qTre;
+                sQ.mostra(compra, motQ + "\n" + dett, VERDE, true);
+            } else if (difOn && ePac && prezziDif) {
+                int pOroQ = (int) Math.floor(pacImporto / 2 / pOro), pTreQ = (int) Math.floor(pacImporto / 2 / pTre);
+                oroDopo = oroPrima + pOroQ; treDopo = trePrima + pTreQ;
+                sQ.mostra("VERSAMENTO: COMPRA " + pOroQ + " " + tkOro + "\n+ " + pTreQ + " " + tkTre, motQ + String.format(Locale.ITALY, "\nMeta' del versamento (%,.0f EUR) in ciascuno", pacImporto), VERDE, true);
             } else if (difOn) {
-                sQ.mostra("TIENI DIFENSIVO", motQ + "\nOro ETC + Treasury 7-10a, liquidita' minima " + (int) DIF_MIN_CASH + " EUR", BLU, false);
+                sQ.mostra("TIENI " + oroPrima + " " + tkOro + "\n+ " + trePrima + " " + tkTre, motQ, BLU, false);
             } else if (difPrima) {
-                difDopo = false;
-                sQ.mostra("VENDI DIFENSIVO", motQ + "\nDifensivo disattivato nelle impostazioni", ROSSO, true);
+                difDopo = false; oroDopo = 0; treDopo = 0;
+                sQ.mostra("VENDI " + oroPrima + " " + tkOro + "\n+ " + trePrima + " " + tkTre, motQ + "\nDifensivo disattivato nelle impostazioni", ROSSO, true);
             } else {
                 sQ.mostra("LIQUIDITA'", motQ, GRIGIO, false);
             }
@@ -372,7 +388,7 @@ public class MainActivity extends Activity {
         d.append(String.format(Locale.ITALY, "Dimensione   %s%n", s.dim[i] == 1 ? "1 (piena)" : s.dim[i] == 0.5 ? "0,5 (meta')" : "0 (crisi)"));
         d.append("Stato        ieri ").append(nomi[ieri]).append(" -> oggi ").append(nomi[oggi]).append('\n');
         d.append(String.format(Locale.ITALY, "IBS QQQ      %s%n", Double.isNaN(ibs) ? "n/d" : String.format(Locale.ITALY, "%.2f", ibs)));
-        d.append(String.format(Locale.ITALY, "Difensivo    %s%n", difPrima ? "posseduto" : (difOn ? "non posseduto" : "disattivato")));
+        d.append(String.format(Locale.ITALY, "Difensivo    %s%n", difPrima ? oroPrima + " " + tkOro + " + " + trePrima + " " + tkTre : (difOn ? "non posseduto" : "disattivato")));
         d.append(String.format(Locale.ITALY, "QQQ3         %s EUR, hai %d quote%n", Double.isNaN(pQ3) ? "n/d" : String.format(Locale.ITALY, "%,.2f", pQ3), primaQuote));
         d.append(String.format(Locale.ITALY, "MNQ          hai %d, bersaglio %d (tetto %d)%n", primaMnq, bersMnq, max));
         d.append(String.format(Locale.ITALY, "NAV          %,.0f EUR  (EUR/USD %.4f, leva %.2f)", nav, eurusd, leva));
@@ -413,10 +429,11 @@ public class MainActivity extends Activity {
         if (bersQuote < 0) return;
         new AlertDialog.Builder(this)
                 .setTitle("Operazione delle 17:20 eseguita?")
-                .setMessage("Confermi di avere ora " + bersQuote + " quote di QQQ3 e " + (difDopo ? "IL difensivo (oro + Treasury)" : "NESSUN difensivo") + "?")
+                .setMessage("Confermi di avere ora " + bersQuote + " QQQ3, " + oroDopo + " quote di oro e " + treDopo + " di Treasury?")
                 .setPositiveButton("Si'", (d, w) -> {
-                    pref.edit().putInt("quote", bersQuote).putBoolean("difensivo", difDopo).apply();
-                    registra(base + ",QQQ3," + primaQuote + "," + bersQuote + ",ESEGUITO,da " + primaQuote + " a " + bersQuote + " quote; difensivo " + (difDopo ? "si" : "no"));
+                    pref.edit().putInt("quote", bersQuote).putBoolean("difensivo", difDopo && (oroDopo + treDopo) > 0)
+                            .putInt("quote_oro", oroDopo).putInt("quote_tre", treDopo).apply();
+                    registra(base + ",QQQ3," + primaQuote + "," + bersQuote + ",ESEGUITO,da " + primaQuote + " a " + bersQuote + " quote; oro " + oroDopo + " tre " + treDopo);
                     aggiorna();
                 })
                 .setNegativeButton("No", null)
@@ -448,6 +465,17 @@ public class MainActivity extends Activity {
         return e;
     }
 
+    private EditText campoTesto(LinearLayout l, String etichetta, String valore) {
+        TextView t = new TextView(this);
+        t.setText(etichetta);
+        l.addView(t);
+        EditText e = new EditText(this);
+        e.setText(valore);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        l.addView(e);
+        return e;
+    }
+
     private void impostazioni() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
@@ -464,10 +492,10 @@ public class MainActivity extends Activity {
         cDif.setText("Difensivo in liquidita' (50% oro ETC + 50% Treasury 7-10a)");
         cDif.setChecked(pref.getBoolean("dif_on", true));
         l.addView(cDif);
-        CheckBox cDifHo = new CheckBox(this);
-        cDifHo.setText("Ho gia' il difensivo in portafoglio");
-        cDifHo.setChecked(pref.getBoolean("difensivo", false));
-        l.addView(cDifHo);
+        EditText eTkOro = campoTesto(l, "Codice oro ETC su Yahoo (Borsa Italiana = .MI)", pref.getString("tk_oro", "SGLN.MI"));
+        EditText eTkTre = campoTesto(l, "Codice Treasury 7-10a su Yahoo", pref.getString("tk_tre", "IBTM.MI"));
+        EditText eQOro = campo(l, "Quote di oro che hai adesso", String.valueOf(pref.getInt("quote_oro", 0)), false);
+        EditText eQTre = campo(l, "Quote di Treasury che hai adesso", String.valueOf(pref.getInt("quote_tre", 0)), false);
         CheckBox cIbs = new CheckBox(this);
         cIbs.setText("IBS su MNQ in liquidita' (senza dip-buy attivo)");
         cIbs.setChecked(pref.getBoolean("ibs_on", true));
@@ -495,7 +523,12 @@ public class MainActivity extends Activity {
                                 .putInt("quote", quote).putInt("posseduti", pos).putString("max", String.valueOf(max))
                                 .putString("pac", String.valueOf(pac)).putBoolean("promemoria", cProm.isChecked())
                                 .putString("pac_importo", String.valueOf(pacImp)).putString("ibs_leva", String.valueOf(ibsLeva))
-                                .putBoolean("dif_on", cDif.isChecked()).putBoolean("difensivo", cDifHo.isChecked())
+                                .putBoolean("dif_on", cDif.isChecked())
+                                .putString("tk_oro", eTkOro.getText().toString().trim().toUpperCase())
+                                .putString("tk_tre", eTkTre.getText().toString().trim().toUpperCase())
+                                .putInt("quote_oro", Integer.parseInt(eQOro.getText().toString()))
+                                .putInt("quote_tre", Integer.parseInt(eQTre.getText().toString()))
+                                .putBoolean("difensivo", Integer.parseInt(eQOro.getText().toString()) + Integer.parseInt(eQTre.getText().toString()) > 0)
                                 .putBoolean("ibs_on", cIbs.isChecked()).apply();
                         if (cProm.isChecked()) Promemoria.programma(this); else Promemoria.cancella(this);
                         aggiorna();
