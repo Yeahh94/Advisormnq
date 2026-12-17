@@ -276,6 +276,7 @@ public class MainActivity extends Activity {
             int ideale = (int) Math.floor(wOggi * nav / pQ3);
             double levaAtt = primaQuote * pQ3 / nav;
             if (wOggi != wIeri || primaQuote > 0 && wOggi == 0) bersQuote = ideale;
+            else if (primaQuote == 0 && wOggi > 0) { bersQuote = ideale; motQ += "\nNon hai QQQ3 ma il trend e' acceso: ingresso"; }
             else if (ePac && wOggi > 0 && (levaAtt < wOggi || levaAtt > wOggi + BANDA_MORTA)) bersQuote = ideale;
             else bersQuote = primaQuote;
             int d = bersQuote - primaQuote;
