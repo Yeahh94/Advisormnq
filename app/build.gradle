@@ -10,8 +10,8 @@ android {
         applicationId 'it.guido.advisormnq'
         minSdk 26
         targetSdk 34
-        versionCode 7
-        versionName '1.6'
+        versionCode 8
+        versionName '1.7'
     }
 
     // chiave fissa nel repository: cosi' ogni nuova versione si installa sopra la vecchia senza perdere le impostazioni

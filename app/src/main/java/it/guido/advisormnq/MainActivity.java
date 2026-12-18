@@ -210,7 +210,7 @@ public class MainActivity extends Activity {
                 try { q3 = Dati.scarica("QQQ3.MI", "5d"); } catch (Exception ignorata) { }
                 try { qqq = Dati.scarica("QQQ", "5d"); } catch (Exception ignorata) { }
                 Dati.Serie oro = null, tre = null;
-                try { oro = Dati.scarica(pref.getString("tk_oro", "SGLN.MI"), "5d"); } catch (Exception ignorata) { }
+                try { oro = Dati.scarica(pref.getString("tk_oro", "SGLD.MI"), "5d"); } catch (Exception ignorata) { }
                 try { tre = Dati.scarica(pref.getString("tk_tre", "IBTM.MI"), "5d"); } catch (Exception ignorata) { }
                 final Dati.Serie f = fx, q = q3, b = qqq, go = oro, tt = tre;
                 runOnUiThread(() -> calcola(ndx, f, q, b, go, tt));
@@ -262,7 +262,7 @@ public class MainActivity extends Activity {
         difDopo = difPrima;
         oroPrima = pref.getInt("quote_oro", 0); trePrima = pref.getInt("quote_tre", 0);
         oroDopo = oroPrima; treDopo = trePrima;
-        String tkOro = pref.getString("tk_oro", "SGLN.MI").replace(".MI", ""), tkTre = pref.getString("tk_tre", "IBTM.MI").replace(".MI", "");
+        String tkOro = pref.getString("tk_oro", "SGLD.MI").replace(".MI", ""), tkTre = pref.getString("tk_tre", "IBTM.MI").replace(".MI", "");
         double pOro = ultimo(oro), pTre = ultimo(tre);
         boolean prezziDif = !Double.isNaN(pOro) && pOro > 0 && !Double.isNaN(pTre) && pTre > 0;
         primaMnq = pref.getInt("posseduti", 0);
@@ -511,7 +511,7 @@ public class MainActivity extends Activity {
         cDif.setText("Difensivo in liquidita' (50% oro ETC + 50% Treasury 7-10a)");
         cDif.setChecked(pref.getBoolean("dif_on", true));
         l.addView(cDif);
-        EditText eTkOro = campoTesto(l, "Codice oro ETC su Yahoo (Borsa Italiana = .MI)", pref.getString("tk_oro", "SGLN.MI"));
+        EditText eTkOro = campoTesto(l, "Codice oro ETC su Yahoo (Borsa Italiana = .MI)", pref.getString("tk_oro", "SGLD.MI"));
         EditText eTkTre = campoTesto(l, "Codice Treasury 7-10a su Yahoo", pref.getString("tk_tre", "IBTM.MI"));
         EditText eQOro = campo(l, "Quote di oro che hai adesso", String.valueOf(pref.getInt("quote_oro", 0)), false);
         EditText eQTre = campo(l, "Quote di Treasury che hai adesso", String.valueOf(pref.getInt("quote_tre", 0)), false);
