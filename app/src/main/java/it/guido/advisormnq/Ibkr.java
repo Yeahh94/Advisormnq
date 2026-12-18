@@ -54,6 +54,8 @@ public final class Ibkr {
                 double v = num(p.getAttributeValue(null, "total"));
                 if (d != null && !Double.isNaN(v)) c.navGiorni.put(d, v);
             } else if (n.equals("CashTransaction")) {
+                String liv = val(p, "levelOfDetail");
+                if (!liv.isEmpty() && !liv.equals("DETAIL")) continue;          // niente righe di riepilogo: contate due volte
                 String tipo = p.getAttributeValue(null, "type");
                 if (tipo != null && tipo.toLowerCase(Locale.US).startsWith("deposit")) {
                     String dt = p.getAttributeValue(null, "reportDate");
@@ -65,6 +67,8 @@ public final class Ibkr {
                     if (d != null && !Double.isNaN(v)) c.versamenti.merge(d, v * fx, Double::sum);
                 }
             } else if (n.equals("OpenPosition")) {
+                String liv = val(p, "levelOfDetail");
+                if (!liv.isEmpty() && !liv.equals("SUMMARY")) continue;         // i singoli lotti no: contati due volte
                 double q = num(p.getAttributeValue(null, "position"));
                 if (Double.isNaN(q)) continue;
                 aggiungi(c, p, q, symOro, symTre, isinOro, isinTre);
@@ -77,9 +81,12 @@ public final class Ibkr {
         // operazioni piu' recenti della data delle posizioni (di solito: quelle di oggi)
         if (qTrade != null && !qTrade.trim().isEmpty()) {
             try {
-                XmlPullParser t = parser(scarica(token, qTrade));
+                String xml = scarica(token, qTrade);
+                String livello = xml.contains("levelOfDetail=\"EXECUTION\"") ? "EXECUTION" : xml.contains("levelOfDetail=\"ORDER\"") ? "ORDER" : "";
+                XmlPullParser t = parser(xml);
                 while (t.next() != XmlPullParser.END_DOCUMENT) {
                     if (t.getEventType() != XmlPullParser.START_TAG || !t.getName().equals("TradeConfirm")) continue;
+                    if (!livello.isEmpty() && !livello.equals(val(t, "levelOfDetail"))) continue;
                     LocalDate d = data(t.getAttributeValue(null, "tradeDate"));
                     if (d == null || (c.alGiorno != null && !d.isAfter(c.alGiorno))) continue;
                     double q = Math.abs(num(t.getAttributeValue(null, "quantity")));
