@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private boolean difDopo, difPrima;   // difensivo posseduto prima / dopo l'operazione delle 17:20
     private int oroPrima, trePrima, oroDopo, treDopo;   // quote di oro ETC e Treasury prima / dopo
     private String contratto = "", base = "";
+    private String notaIbkr = "";   // riga di stato della lettura del conto da IBKR
 
     /** Una scheda colorata con titolo, azione, motivo e pulsante Eseguito. */
     private final class Scheda {
@@ -204,6 +205,7 @@ public class MainActivity extends Activity {
         sM.mostra("...", "", GRIGIO, false);
         tAvvisi.setText("");
         new Thread(() -> {
+            leggiIbkr();
             try {
                 Dati.Serie ndx = Dati.scarica("^NDX", "5y");
                 Dati.Serie fx = null, q3 = null;
@@ -224,6 +226,47 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    private boolean flexAttivo() {
+        return !pref.getString("flex_token", "").trim().isEmpty() && !pref.getString("flex_q_activity", "").trim().isEmpty();
+    }
+
+    /** Legge NAV e posizioni dal conto con il Flex Web Service (sola lettura). Al massimo una volta ogni 3 minuti. */
+    private void leggiIbkr() {
+        if (!flexAttivo()) { notaIbkr = ""; return; }
+        long ora = System.currentTimeMillis();
+        if (ora - pref.getLong("flex_ora", 0) < 3 * 60 * 1000) return;
+        try {
+            Ibkr.Conto c = Ibkr.leggi(pref.getString("flex_token", "").trim(), pref.getString("flex_q_activity", ""),
+                    pref.getString("flex_q_trade", ""), pref.getString("tk_oro", "SGLD.MI"), pref.getString("tk_tre", "US7.MI"),
+                    pref.getString("isin_oro", "IE00B579F325"), pref.getString("isin_tre", "LU1407887915"));
+            SharedPreferences.Editor e = pref.edit().putLong("flex_ora", ora)
+                    .putInt("quote", (int) Math.round(c.qqq3)).putInt("posseduti", (int) Math.round(c.mnq))
+                    .putInt("quote_oro", (int) Math.round(c.oro)).putInt("quote_tre", (int) Math.round(c.tre))
+                    .putBoolean("difensivo", Math.round(c.oro) + Math.round(c.tre) > 0);
+            double nav = c.nav;
+            if (!Double.isNaN(nav)) {
+                // versamento registrato nell'app dopo la data del report: IBKR non lo vede ancora
+                String vd = pref.getString("vers_data", "");
+                if (!vd.isEmpty() && c.alGiorno != null && LocalDate.parse(vd).isAfter(c.alGiorno))
+                    nav += Double.parseDouble(pref.getString("vers_importo", "0"));
+                e.putString("nav", String.valueOf(nav));
+            }
+            // NAV giornalieri nuovi nello storico del NAV (con i depositi del giorno)
+            LocalDate ultimoImport = LocalDate.parse(pref.getString("flex_ultimo_giorno", "1900-01-01"));
+            for (java.util.Map.Entry<LocalDate, Double> g : c.navGiorni.entrySet()) {
+                if (!g.getKey().isAfter(ultimoImport)) continue;
+                registraNav(g.getKey(), "22:00", g.getValue(), c.versamenti.getOrDefault(g.getKey(), 0.0), "IBKR");
+                ultimoImport = g.getKey();
+            }
+            e.putString("flex_ultimo_giorno", ultimoImport.toString()).apply();
+            notaIbkr = "IBKR: posizioni al " + c.alGiorno + (c.operazioniOggi > 0 ? " + " + c.operazioniOggi + " operazioni recenti" : "")
+                    + (Double.isNaN(c.nav) ? "" : String.format(Locale.ITALY, ", NAV %,.0f EUR", c.nav));
+            if (!c.note.isEmpty()) notaIbkr += "\n" + String.join("\n", c.note);
+        } catch (Exception ex) {
+            notaIbkr = "IBKR non letto (" + ex.getMessage() + "): uso NAV e quantita' salvati nell'app.";
+        }
     }
 
     private static double ultimo(Dati.Serie s) {
@@ -388,6 +431,7 @@ public class MainActivity extends Activity {
         d.append(String.format(Locale.ITALY, "QQQ3         %s EUR, hai %d quote%n", Double.isNaN(pQ3) ? "n/d" : String.format(Locale.ITALY, "%,.2f", pQ3), primaQuote));
         d.append(String.format(Locale.ITALY, "MNQ          hai %d, bersaglio %d (tetto %d)%n", primaMnq, bersMnq, max));
         d.append(String.format(Locale.ITALY, "NAV          %,.0f EUR  (EUR/USD %.4f, leva %.2f)", nav, eurusd, leva));
+        if (!notaIbkr.isEmpty()) d.append("\n").append(notaIbkr);
         tDettagli.setText(d.toString());
         tAvvisi.setText(String.join("\n", avvisi));
 
@@ -428,6 +472,14 @@ public class MainActivity extends Activity {
         TextView q = new TextView(this);
         q.setText(domanda + "\n");
         l.addView(q);
+        if (flexAttivo()) {
+            TextView t = new TextView(this);
+            t.setText("NAV e quantita' si aggiornano da IBKR.");
+            l.addView(t);
+            EditText e = new EditText(this);
+            e.setText(pref.getString("nav", "50000"));
+            return e;                                   // non aggiunto alla schermata
+        }
         return campo(l, "NAV del conto adesso (EUR, valore netto di liquidazione su IBKR)", pref.getString("nav", "50000"), true);
     }
 
@@ -448,11 +500,12 @@ public class MainActivity extends Activity {
         if (bersQuote < 0) return;
         LinearLayout l = new LinearLayout(this);
         EditText eNav = campoNav(l, "Confermi di avere ora " + bersQuote + " QQQ3, " + oroDopo + " quote di oro e " + treDopo + " di Treasury?");
+        if (flexAttivo()) eNav.setVisibility(View.GONE);
         new AlertDialog.Builder(this)
                 .setTitle("Operazione delle 17:20 eseguita?")
                 .setView(l)
                 .setPositiveButton("Si'", (d, w) -> {
-                    salvaNav(eNav, "17:20");
+                    if (!flexAttivo()) salvaNav(eNav, "17:20");
                     pref.edit().putString("vers_fatto", pref.getString("vers_data", "")).putInt("quote", bersQuote).putBoolean("difensivo", difDopo && (oroDopo + treDopo) > 0)
                             .putInt("quote_oro", oroDopo).putInt("quote_tre", treDopo).apply();
                     registra(base + ",QQQ3," + primaQuote + "," + bersQuote + ",ESEGUITO,da " + primaQuote + " a " + bersQuote + " quote; oro " + oroDopo + " tre " + treDopo);
@@ -466,11 +519,12 @@ public class MainActivity extends Activity {
         if (bersMnq < 0) return;
         LinearLayout l = new LinearLayout(this);
         EditText eNav = campoNav(l, "Confermi di avere ora " + bersMnq + " MNQ?");
+        if (flexAttivo()) eNav.setVisibility(View.GONE);
         new AlertDialog.Builder(this)
                 .setTitle("Ordine MNQ eseguito?")
                 .setView(l)
                 .setPositiveButton("Si'", (d, w) -> {
-                    salvaNav(eNav, "21:50");
+                    if (!flexAttivo()) salvaNav(eNav, "21:50");
                     pref.edit().putInt("posseduti", bersMnq).apply();
                     registra(base + "," + contratto + "," + primaMnq + "," + bersMnq + ",ESEGUITO,da " + primaMnq + " a " + bersMnq);
                     aggiorna();
@@ -506,7 +560,7 @@ public class MainActivity extends Activity {
                         String oggi = ZonedDateTime.now(Promemoria.ROMA).toLocalDate().toString();
                         pref.edit().putString("nav", String.valueOf(nav)).putString("vers_data", oggi)
                                 .putString("vers_importo", String.valueOf(imp)).remove("vers_fatto").apply();
-                        registraNav(nav, imp, "versamento");
+                        if (!flexAttivo()) registraNav(nav, imp, "versamento");
                         registra(oggi + "," + ZonedDateTime.now().format(HM) + ",,,,,VERSAMENTO,,," + "ESEGUITO," + String.format(Locale.US, "%.2f EUR; NAV %.0f", imp, nav));
                         aggiorna();
                     } catch (Exception ex) {
@@ -515,6 +569,18 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Annulla", null)
                 .show();
+    }
+
+    private EditText campoLibero(LinearLayout l, String etichetta, String valore) {
+        TextView t = new TextView(this);
+        t.setText(etichetta);
+        l.addView(t);
+        EditText e = new EditText(this);
+        e.setText(valore);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        e.setSingleLine(true);
+        l.addView(e);
+        return e;
     }
 
     private EditText campoTesto(LinearLayout l, String etichetta, String valore) {
@@ -551,6 +617,14 @@ public class MainActivity extends Activity {
         cIbs.setText("IBS su MNQ in liquidita' (senza dip-buy attivo)");
         cIbs.setChecked(pref.getBoolean("ibs_on", true));
         l.addView(cIbs);
+        TextView tIb = new TextView(this);
+        tIb.setText("\nLETTURA DEL CONTO IBKR (Flex Web Service, sola lettura). Vuoti = tutto a mano.");
+        l.addView(tIb);
+        EditText eTok = campoLibero(l, "Token Flex Web Service", pref.getString("flex_token", ""));
+        EditText eQa = campoLibero(l, "Query ID Activity (posizioni + NAV + depositi, ultimi 30 giorni)", pref.getString("flex_q_activity", ""));
+        EditText eQt = campoLibero(l, "Query ID Trade Confirmation (operazioni di oggi, facoltativa)", pref.getString("flex_q_trade", ""));
+        EditText eIsO = campoLibero(l, "ISIN oro ETC", pref.getString("isin_oro", "IE00B579F325"));
+        EditText eIsT = campoLibero(l, "ISIN Treasury", pref.getString("isin_tre", "LU1407887915"));
         CheckBox cProm = new CheckBox(this);
         cProm.setText("Promemoria alle 17:15 e " + Promemoria.MINUTI_PRIMA + " minuti prima della chiusura USA");
         cProm.setChecked(pref.getBoolean("promemoria", true));
@@ -580,7 +654,13 @@ public class MainActivity extends Activity {
                                 .putInt("quote_oro", Integer.parseInt(eQOro.getText().toString()))
                                 .putInt("quote_tre", Integer.parseInt(eQTre.getText().toString()))
                                 .putBoolean("difensivo", Integer.parseInt(eQOro.getText().toString()) + Integer.parseInt(eQTre.getText().toString()) > 0)
-                                .putBoolean("ibs_on", cIbs.isChecked()).apply();
+                                .putBoolean("ibs_on", cIbs.isChecked())
+                                .putString("flex_token", eTok.getText().toString().trim())
+                                .putString("flex_q_activity", eQa.getText().toString().trim())
+                                .putString("flex_q_trade", eQt.getText().toString().trim())
+                                .putString("isin_oro", eIsO.getText().toString().trim().toUpperCase())
+                                .putString("isin_tre", eIsT.getText().toString().trim().toUpperCase())
+                                .putLong("flex_ora", 0).apply();
                         if (navCambiato) registraNav(nav, 0, "manuale");
                         if (cProm.isChecked()) Promemoria.programma(this); else Promemoria.cancella(this);
                         aggiorna();
@@ -606,13 +686,17 @@ public class MainActivity extends Activity {
     }
 
     private void registraNav(double nav, double versato, String evento) {
+        ZonedDateTime ora = ZonedDateTime.now(Promemoria.ROMA);
+        registraNav(ora.toLocalDate(), ora.format(HM), nav, versato, evento);
+    }
+
+    private void registraNav(LocalDate giorno, String hm, double nav, double versato, String evento) {
         try {
             File f = new File(getFilesDir(), FILE_NAV);
             boolean nuovo = !f.exists();
-            ZonedDateTime ora = ZonedDateTime.now(Promemoria.ROMA);
             try (FileWriter w = new FileWriter(f, true)) {
                 if (nuovo) w.write("data,ora,nav,versato,evento\n");
-                w.write(String.format(Locale.US, "%s,%s,%.2f,%.2f,%s%n", ora.toLocalDate(), ora.format(HM), nav, versato, evento));
+                w.write(String.format(Locale.US, "%s,%s,%.2f,%.2f,%s%n", giorno, hm, nav, versato, evento));
             }
         } catch (Exception ignorata) {
             // file non scrivibile: non blocca l'app
@@ -634,6 +718,7 @@ public class MainActivity extends Activity {
                     pt.add(new double[]{g, Double.parseDouble(c[2]), Double.parseDouble(c[3])});
                 } catch (Exception ignorata) { }
             }
+            pt.sort((a, b) -> Double.compare(a[0], b[0]));
             int n = pt.size();
             double[] x = new double[n], nav = new double[n], rend = new double[n];
             boolean[] vers = new boolean[n];
