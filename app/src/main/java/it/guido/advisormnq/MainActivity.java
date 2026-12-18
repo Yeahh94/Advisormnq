@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
 
     public static final String PREF = "advisormnq";
     private static final String FILE_REGISTRO = "registro.csv";
+    private static final String FILE_NAV = "nav.csv";
     private static final double DIP_LEVA = 3.0;      // 3 = come QQQ3 a peso pieno
     private static final int GIORNI_ROLL = 8;        // scadenza MNQ successiva quando mancano meno di questi giorni
     private static final double BANDA_MORTA = 0.125;  // ribilancio mensile QQQ3: vende solo oltre bersaglio + 0,125
@@ -181,6 +182,7 @@ public class MainActivity extends Activity {
         LinearLayout r2 = new LinearLayout(this);
         r2.addView(bottone("Impostazioni", v -> impostazioni()));
         r2.addView(bottone("Storico", v -> storico()));
+        r2.addView(bottone("NAV", v -> mostraNav()));
         col.addView(r2);
 
         tDettagli = testo(13, 0xFFC9D6E8, false);
@@ -419,12 +421,38 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- azioni
 
+    /** Riquadro di conferma con il campo del NAV letto su IBKR (precompilato con quello attuale). */
+    private EditText campoNav(LinearLayout l, String domanda) {
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(20), dp(10), dp(20), 0);
+        TextView q = new TextView(this);
+        q.setText(domanda + "\n");
+        l.addView(q);
+        return campo(l, "NAV del conto adesso (EUR, valore netto di liquidazione su IBKR)", pref.getString("nav", "50000"), true);
+    }
+
+    /** Legge il NAV dal campo: se valido lo salva come NAV attuale e lo registra nello storico del NAV. */
+    private void salvaNav(EditText e, String evento) {
+        try {
+            double nav = Double.parseDouble(e.getText().toString().replace(',', '.'));
+            if (nav > 0) {
+                pref.edit().putString("nav", String.valueOf(nav)).apply();
+                registraNav(nav, 0, evento);
+            }
+        } catch (Exception ignorata) {
+            tAvvisi.setText("NAV non valido: non registrato.");
+        }
+    }
+
     private void eseguitoQqq3() {
         if (bersQuote < 0) return;
+        LinearLayout l = new LinearLayout(this);
+        EditText eNav = campoNav(l, "Confermi di avere ora " + bersQuote + " QQQ3, " + oroDopo + " quote di oro e " + treDopo + " di Treasury?");
         new AlertDialog.Builder(this)
                 .setTitle("Operazione delle 17:20 eseguita?")
-                .setMessage("Confermi di avere ora " + bersQuote + " QQQ3, " + oroDopo + " quote di oro e " + treDopo + " di Treasury?")
+                .setView(l)
                 .setPositiveButton("Si'", (d, w) -> {
+                    salvaNav(eNav, "17:20");
                     pref.edit().putString("vers_fatto", pref.getString("vers_data", "")).putInt("quote", bersQuote).putBoolean("difensivo", difDopo && (oroDopo + treDopo) > 0)
                             .putInt("quote_oro", oroDopo).putInt("quote_tre", treDopo).apply();
                     registra(base + ",QQQ3," + primaQuote + "," + bersQuote + ",ESEGUITO,da " + primaQuote + " a " + bersQuote + " quote; oro " + oroDopo + " tre " + treDopo);
@@ -436,10 +464,13 @@ public class MainActivity extends Activity {
 
     private void eseguitoMnq() {
         if (bersMnq < 0) return;
+        LinearLayout l = new LinearLayout(this);
+        EditText eNav = campoNav(l, "Confermi di avere ora " + bersMnq + " MNQ?");
         new AlertDialog.Builder(this)
                 .setTitle("Ordine MNQ eseguito?")
-                .setMessage("Confermi di avere ora " + bersMnq + " MNQ?")
+                .setView(l)
                 .setPositiveButton("Si'", (d, w) -> {
+                    salvaNav(eNav, "21:50");
                     pref.edit().putInt("posseduti", bersMnq).apply();
                     registra(base + "," + contratto + "," + primaMnq + "," + bersMnq + ",ESEGUITO,da " + primaMnq + " a " + bersMnq);
                     aggiorna();
@@ -475,6 +506,7 @@ public class MainActivity extends Activity {
                         String oggi = ZonedDateTime.now(Promemoria.ROMA).toLocalDate().toString();
                         pref.edit().putString("nav", String.valueOf(nav)).putString("vers_data", oggi)
                                 .putString("vers_importo", String.valueOf(imp)).remove("vers_fatto").apply();
+                        registraNav(nav, imp, "versamento");
                         registra(oggi + "," + ZonedDateTime.now().format(HM) + ",,,,,VERSAMENTO,,," + "ESEGUITO," + String.format(Locale.US, "%.2f EUR; NAV %.0f", imp, nav));
                         aggiorna();
                     } catch (Exception ex) {
@@ -531,6 +563,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Salva", (d, w) -> {
                     try {
                         double nav = Double.parseDouble(eNav.getText().toString().replace(',', '.'));
+                        boolean navCambiato = Math.abs(nav - Double.parseDouble(pref.getString("nav", "50000"))) > 0.5;
                         double leva = Double.parseDouble(eLeva.getText().toString().replace(',', '.'));
                         int quote = Integer.parseInt(eQuote.getText().toString());
                         int pos = Integer.parseInt(ePos.getText().toString());
@@ -548,6 +581,7 @@ public class MainActivity extends Activity {
                                 .putInt("quote_tre", Integer.parseInt(eQTre.getText().toString()))
                                 .putBoolean("difensivo", Integer.parseInt(eQOro.getText().toString()) + Integer.parseInt(eQTre.getText().toString()) > 0)
                                 .putBoolean("ibs_on", cIbs.isChecked()).apply();
+                        if (navCambiato) registraNav(nav, 0, "manuale");
                         if (cProm.isChecked()) Promemoria.programma(this); else Promemoria.cancella(this);
                         aggiorna();
                     } catch (Exception e) {
@@ -569,6 +603,129 @@ public class MainActivity extends Activity {
         } catch (Exception ignorata) {
             // registro non scrivibile: non blocca l'app
         }
+    }
+
+    private void registraNav(double nav, double versato, String evento) {
+        try {
+            File f = new File(getFilesDir(), FILE_NAV);
+            boolean nuovo = !f.exists();
+            ZonedDateTime ora = ZonedDateTime.now(Promemoria.ROMA);
+            try (FileWriter w = new FileWriter(f, true)) {
+                if (nuovo) w.write("data,ora,nav,versato,evento\n");
+                w.write(String.format(Locale.US, "%s,%s,%.2f,%.2f,%s%n", ora.toLocalDate(), ora.format(HM), nav, versato, evento));
+            }
+        } catch (Exception ignorata) {
+            // file non scrivibile: non blocca l'app
+        }
+    }
+
+    /** Scheda NAV: grafico del NAV, grafico del rendimento al netto dei versamenti, riepilogo e CSV. */
+    private void mostraNav() {
+        try {
+            File f = new File(getFilesDir(), FILE_NAV);
+            List<String> righe = f.exists() ? Files.readAllLines(f.toPath()) : new ArrayList<>();
+            List<double[]> pt = new ArrayList<>();    // giorno, nav, versato
+            for (int k = 1; k < righe.size(); k++) {
+                String[] c = righe.get(k).split(",");
+                if (c.length < 4) continue;
+                try {
+                    LocalTime t = LocalTime.parse(c[1]);
+                    double g = LocalDate.parse(c[0]).toEpochDay() + t.toSecondOfDay() / 86400.0;
+                    pt.add(new double[]{g, Double.parseDouble(c[2]), Double.parseDouble(c[3])});
+                } catch (Exception ignorata) { }
+            }
+            int n = pt.size();
+            double[] x = new double[n], nav = new double[n], rend = new double[n];
+            boolean[] vers = new boolean[n];
+            double indice = 1, versTot = 0;
+            for (int i = 0; i < n; i++) {
+                x[i] = pt.get(i)[0];
+                nav[i] = pt.get(i)[1];
+                vers[i] = pt.get(i)[2] > 0;
+                if (i > 0) {
+                    versTot += pt.get(i)[2];
+                    if (nav[i - 1] > 0) indice *= (nav[i] - pt.get(i)[2]) / nav[i - 1];   // il versamento non e' rendimento
+                }
+                rend[i] = (indice - 1) * 100;
+            }
+
+            LinearLayout l = new LinearLayout(this);
+            l.setOrientation(LinearLayout.VERTICAL);
+            l.setPadding(dp(12), dp(8), dp(12), dp(8));
+            GraficoNav gNav = new GraficoNav(this);
+            gNav.imposta("NAV (EUR)  -  punti gialli = versamenti", " EUR", false, x, nav, vers);
+            l.addView(gNav);
+            GraficoNav gRend = new GraficoNav(this);
+            gRend.imposta("Rendimento al netto dei versamenti", "", true, x, rend, vers);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, dp(10), 0, 0);
+            gRend.setLayoutParams(lp);
+            l.addView(gRend);
+
+            TextView t = testo(13, 0xFFE6EDF5, false);
+            t.setTypeface(Typeface.MONOSPACE);
+            t.setPadding(dp(4), dp(12), dp(4), dp(4));
+            StringBuilder sb = new StringBuilder();
+            if (n == 0) {
+                sb.append("Ancora nessuna registrazione.\nIl NAV si registra quando premi Eseguito,\nregistri un versamento o lo cambi nelle Impostazioni.");
+            } else {
+                double guad = nav[n - 1] - nav[0] - versTot;
+                sb.append(String.format(Locale.ITALY, "Dal %s:%n", LocalDate.ofEpochDay((long) x[0])));
+                sb.append(String.format(Locale.ITALY, "NAV iniziale   %,12.0f EUR%n", nav[0]));
+                sb.append(String.format(Locale.ITALY, "Versato dopo   %,12.0f EUR%n", versTot));
+                sb.append(String.format(Locale.ITALY, "NAV attuale    %,12.0f EUR%n", nav[n - 1]));
+                sb.append(String.format(Locale.ITALY, "Guadagno       %+,12.0f EUR%n", guad));
+                sb.append(String.format(Locale.ITALY, "Rendimento     %+11.1f %%%n", rend[n - 1]));
+                sb.append("\nUltime registrazioni:\n");
+                List<String> ultime = new ArrayList<>(righe.subList(1, righe.size()));
+                Collections.reverse(ultime);
+                for (int k = 0; k < Math.min(15, ultime.size()); k++) sb.append(ultime.get(k)).append("\n");
+            }
+            t.setText(sb.toString());
+            t.setTextIsSelectable(true);
+            l.addView(t);
+            ScrollView sv = new ScrollView(this);
+            sv.addView(l);
+            final String tutto = String.join("\n", righe);
+            new AlertDialog.Builder(this)
+                    .setTitle("Andamento del NAV")
+                    .setView(sv)
+                    .setPositiveButton("Chiudi", null)
+                    .setNeutralButton("Condividi CSV", (d, w) -> {
+                        Intent in = new Intent(Intent.ACTION_SEND);
+                        in.setType("text/plain");
+                        in.putExtra(Intent.EXTRA_SUBJECT, "NAV Adaptive Advisor");
+                        in.putExtra(Intent.EXTRA_TEXT, tutto);
+                        startActivity(Intent.createChooser(in, "Condividi NAV"));
+                    })
+                    .setNegativeButton("Togli l'ultima", (d, w) -> togliUltimaNav())
+                    .show();
+        } catch (Exception e) {
+            tAvvisi.setText("Storico NAV non leggibile: " + e.getMessage());
+        }
+    }
+
+    /** Per correggere un NAV inserito male: chiede conferma e toglie l'ultima riga di nav.csv. */
+    private void togliUltimaNav() {
+        try {
+            File f = new File(getFilesDir(), FILE_NAV);
+            if (!f.exists()) return;
+            List<String> righe = new ArrayList<>(Files.readAllLines(f.toPath()));
+            if (righe.size() <= 1) return;
+            String ultima = righe.get(righe.size() - 1);
+            new AlertDialog.Builder(this)
+                    .setTitle("Togliere l'ultima registrazione?")
+                    .setMessage(ultima + "\n\nIl NAV attuale dell'app non cambia: se serve correggilo nelle Impostazioni.")
+                    .setPositiveButton("Togli", (d, w) -> {
+                        try {
+                            righe.remove(righe.size() - 1);
+                            Files.write(f.toPath(), (String.join("\n", righe) + "\n").getBytes());
+                        } catch (Exception ignorata) { }
+                        mostraNav();
+                    })
+                    .setNegativeButton("Annulla", null)
+                    .show();
+        } catch (Exception ignorata) { }
     }
 
     private void storico() {
