@@ -25,6 +25,7 @@ import java.util.TreeMap;
 public final class Ibkr {
 
     private static final String BASE = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/";
+    private static final String BASE_VECCHIA = "https://gdcdyn.interactivebrokers.com/Universal/servlet/FlexStatementService.";
     public static final String ISIN_QQQ3 = "IE00BLRPRL42";
 
     public static final class Conto {
@@ -150,7 +151,12 @@ public final class Ibkr {
     private static String scarica(String token, String query) throws Exception {
         String r = get(BASE + "SendRequest?t=" + enc(token) + "&q=" + enc(query.trim()) + "&v=3");
         String stato = tag(r, "Status");
-        if (!"Success".equalsIgnoreCase(stato)) throw new Exception(errore(r));
+        if (!"Success".equalsIgnoreCase(stato)) {                 // riprova con l'indirizzo storico del servizio
+            Thread.sleep(1500);
+            String r2 = get(BASE_VECCHIA + "SendRequest?t=" + enc(token) + "&q=" + enc(query.trim()) + "&v=3");
+            if (!"Success".equalsIgnoreCase(tag(r2, "Status"))) throw new Exception(errore(r) + " [query " + query.trim() + "]");
+            r = r2;
+        }
         String rif = tag(r, "ReferenceCode");
         String url = tag(r, "Url");
         if (url == null || url.isEmpty()) url = BASE + "GetStatement";
@@ -184,7 +190,7 @@ public final class Ibkr {
         HttpURLConnection c = (HttpURLConnection) new URL(indirizzo).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
-        c.setRequestProperty("User-Agent", "AdaptiveAdvisor/1.0 (Android)");
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
         int codice = c.getResponseCode();
         if (codice != 200) throw new Exception("IBKR Flex: HTTP " + codice);
         StringBuilder sb = new StringBuilder();
