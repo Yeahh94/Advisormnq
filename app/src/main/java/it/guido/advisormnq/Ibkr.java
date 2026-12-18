@@ -70,6 +70,7 @@ public final class Ibkr {
                 String liv = val(p, "levelOfDetail");
                 if (!liv.isEmpty() && !liv.equals("SUMMARY")) continue;         // i singoli lotti no: contati due volte
                 double q = num(p.getAttributeValue(null, "position"));
+                if (Double.isNaN(q)) q = num(p.getAttributeValue(null, "quantity"));
                 if (Double.isNaN(q)) continue;
                 aggiungi(c, p, q, symOro, symTre, isinOro, isinTre);
             }
