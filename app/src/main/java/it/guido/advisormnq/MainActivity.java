@@ -407,7 +407,7 @@ public class MainActivity extends Activity {
         else if (ieri == 2) motM = "STOP: il NDX e' sotto l'ingresso di oltre il " + (int) (Strategia.STOP * 100) + "%";
         else if (oggi == 1) motM = "Trend acceso: la posizione e' su QQQ3, niente MNQ";
         else motM = "Trend spento, nessun dip-buy: liquidita'";
-        if (ibsSegnale) motM = String.format(Locale.ITALY, "IBS %.2f sotto %.2f: long MNQ per una seduta (domani chiudi e riapri se si ripete)", ibs, IBS_SOGLIA);
+        if (ibsSegnale) motM = String.format(Locale.ITALY, "IBS %.2f sotto %.2f: long MNQ per una seduta (se domani si ripete tieni, senza chiudere)", ibs, IBS_SOGLIA);
         else if (ibsOn && oggi == 0 && !Double.isNaN(ibs)) motM += String.format(Locale.ITALY, "\nIBS %.2f: nessun segnale", ibs);
         if (oggi == 2 && s.dim[i] == 0) motM += " - ma volatilita' di crisi: peso zero";
         if (oggi == 2) motM += String.format(Locale.ITALY, "\nStop se il NDX chiude sotto %,.0f", s.ingresso[i] * (1 - Strategia.STOP));
