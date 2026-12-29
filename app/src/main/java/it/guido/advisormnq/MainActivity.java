@@ -412,7 +412,17 @@ public class MainActivity extends Activity {
         if (oggi == 2 && s.dim[i] == 0) motM += " - ma volatilita' di crisi: peso zero";
         if (oggi == 2) motM += String.format(Locale.ITALY, "\nStop se il NDX chiude sotto %,.0f", s.ingresso[i] * (1 - Strategia.STOP));
         int dm = bersMnq - primaMnq;
-        if (dm > 0) sM.mostra("COMPRA " + dm + " " + contratto, motM, VERDE, true);
+        // si decide solo vicino alla chiusura USA: prima e' un segnale provvisorio, dopo vale l'ordine gia' fatto
+        boolean finestra = feriale && minUsa <= 20 && minUsa >= -5;
+        if (dm != 0 && !finestra) {
+            String quando = chiusuraUsa.minusMinutes(15).format(HM);
+            String nota = minUsa < -5
+                    ? "\nSeduta USA chiusa: vale l'ordine delle " + quando + ". Il prossimo si decide domani alle " + quando + "."
+                    : "\nSegnale provvisorio: l'ordine si decide alle " + quando + ".";
+            if (primaMnq > 0) sM.mostra("TIENI " + primaMnq + " MNQ", motM + nota + (dm < 0 ? " (ora direbbe: vendi " + (-dm) + ")" : " (ora direbbe: compra " + dm + ")"), BLU, false);
+            else sM.mostra("NESSUN ORDINE", motM + nota + " (ora direbbe: compra " + dm + ")", GRIGIO, false);
+        }
+        else if (dm > 0) sM.mostra("COMPRA " + dm + " " + contratto, motM, VERDE, true);
         else if (dm < 0) sM.mostra("VENDI " + (-dm) + " " + contratto, motM, ROSSO, true);
         else if (primaMnq > 0) sM.mostra("TIENI " + primaMnq + " MNQ", motM, BLU, false);
         else sM.mostra("NESSUN ORDINE", motM, GRIGIO, false);
